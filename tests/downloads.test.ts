@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { validateDownload, publicAddress, downloadName, Downloads } from '../src/core/downloads';
 import { Engines } from '../src/core/engines';
 
@@ -27,4 +30,21 @@ test('missing bundled download tools fail without enqueuing', async () => {
   assert.deepEqual(queue.snapshot(), []);
   assert.throws(() => queue.get('missing'), /no longer exists/);
   await queue.close();
+});
+
+test('download destination failures explain recovery before contacting the link', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aio-download-test-'));
+  try {
+    const blocked = join(dir, 'not-a-folder');
+    await writeFile(blocked, 'file');
+    const queue = new Downloads(new Engines(dir), () => blocked);
+    queue.available = async () => true;
+    const finished = new Promise<void>(resolve => queue.once('idle', resolve));
+    await queue.add({ ...request, url: 'https://8.8.8.8/sample.mp4' });
+    await finished;
+    const [job] = queue.snapshot();
+    assert.equal(job.status, 'failed');
+    assert.match(job.message!, /choose another output folder/i);
+    assert.doesNotMatch(job.message!, /try another public link/i);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

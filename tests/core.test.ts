@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, readdir, rm, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { capability, capabilities, defaults, extension, validateOptions } from '../src/shared/capabilities';
+import { capability, capabilities, defaults, extension, validateOptions, validatePreset } from '../src/shared/capabilities';
 import { identify, publish, safeEntry, inspectExtracted } from '../src/core/files';
 import { Engines } from '../src/core/engines';
 import { Queue } from '../src/core/queue';
@@ -55,7 +55,7 @@ test('file identification rejects corrupt and executable masquerades', async () 
 class StubEngines extends Engines {
   constructor(readonly behavior: 'fail-first' | 'wait') { super(''); }
   count = 0;
-  override async status() { return [{ id: 'libreoffice' as const, available: true }]; }
+  override async status(): ReturnType<Engines['status']> { return [{ id: 'libreoffice', available: true }]; }
   override async convert(_c: ConversionCapability, _input: string, dir: string, _options: ConversionOptions, context: RunContext) {
     this.count++;
     if (this.behavior === 'wait') await new Promise<void>((_resolve, reject) => context.signal.addEventListener('abort', () => reject(new Cancelled()), { once: true }));
@@ -63,16 +63,40 @@ class StubEngines extends Engines {
     const path = join(dir, 'result.pdf'); await writeFile(path, '%PDF-converted'); return { path, folder: false };
   }
 }
-test('queue isolates failures and continues next file', async () => {
+test('queued conversions keep their folder and batch retry runs only failed files', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'aio-test-'));
   try {
-    const paths = [join(dir, 'one.txt'), join(dir, 'two.txt')]; for (const p of paths) await writeFile(p, 'original text');
-    const q = new Queue(new StubEngines('fail-first'), () => join(dir, 'out')); await q.add(paths);
-    for (const j of q.snapshot()) q.configure(j.id, 'pdf', defaults);
-    const idle = new Promise<void>(resolve => q.once('idle', resolve)); q.start(); await idle;
-    assert.deepEqual(q.snapshot().map(j => j.status), ['failed', 'completed']);
+    const paths = ['one.txt', 'two.txt', 'ready.txt', 'cancelled.txt'].map(name => join(dir, name));
+    for (const path of paths) await writeFile(path, 'original text');
+    const original = join(dir, 'original');
+    const next = join(dir, 'next');
+    let destination = original;
+    const engine = new StubEngines('fail-first');
+    const queue = new Queue(engine, () => destination);
+    await queue.add(paths.slice(0, 2));
+
+    const firstBatch = new Promise<void>(resolve => queue.once('idle', resolve));
+    queue.start();
+    destination = next;
+    await firstBatch;
+    assert.deepEqual(queue.snapshot().map(job => job.status), ['failed', 'completed']);
+    assert.equal(queue.snapshot()[1].outputPath, join(original, 'two.pdf'));
     assert.equal(await readFile(paths[0], 'utf8'), 'original text');
-    q.retry(q.snapshot()[0].id); assert.equal(q.snapshot()[0].status, 'ready');
+
+    await queue.add(paths.slice(2));
+    const [failed, , , cancelled] = queue.snapshot();
+    queue.cancel(cancelled.id);
+    const retry = new Promise<void>(resolve => queue.once('idle', resolve));
+    queue.retryFailed();
+    queue.retryFailed();
+    await retry;
+    assert.deepEqual(queue.snapshot().map(job => job.status), ['completed', 'completed', 'ready', 'cancelled']);
+    assert.equal(queue.snapshot()[0].id, failed.id);
+    assert.equal(queue.snapshot()[0].outputPath, join(next, 'one.pdf'));
+    assert.equal(engine.count, 3);
+
+    queue.retry(cancelled.id);
+    assert.equal(queue.snapshot()[3].status, 'ready');
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 test('cancellation cleans temporary output and does not publish result', async () => {
@@ -86,7 +110,7 @@ test('cancellation cleans temporary output and does not publish result', async (
     for (let n = 0; n < 100 && !engine.count; n++) await new Promise(resolve => setTimeout(resolve, 5));
     const idle = new Promise<void>(resolve => q.once('idle', resolve)); q.cancel(q.snapshot()[0].id); await idle;
     assert.equal(q.snapshot()[0].status, 'cancelled'); assert.equal(q.snapshot()[0].outputPath, undefined);
-    await assert.rejects(readdir(join(dir, 'out'))); assert.equal(await readFile(input, 'utf8'), 'original'); void started;
+    assert.deepEqual(await readdir(join(dir, 'out')), []); assert.equal(await readFile(input, 'utf8'), 'original'); void started;
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 test('Unicode and long paths publish without changing sources', async () => {
@@ -151,4 +175,88 @@ test('cancelling a native command terminates its owned child process', async () 
     assert.ok(child, 'Child process started'); controller.abort(); await rejected;
     assert.throws(() => process.kill(child, 0), 'Child no longer running');
   } finally { controller.abort(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test('an unusable output folder fails before the engine and completes the batch', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aio-test-'));
+  try {
+    const input = join(dir, 'one.txt');
+    await writeFile(input, 'original');
+    const engine = new StubEngines('fail-first');
+    const queue = new Queue(engine, () => input);
+    await queue.add([input]);
+    const idle = new Promise<void>(resolve => queue.once('idle', resolve));
+    queue.start();
+    await idle;
+    assert.equal(engine.count, 0);
+    assert.match(queue.snapshot()[0].message!, /choose another output folder/i);
+    assert.equal(queue.batchSummary?.failed, 1);
+    assert.equal(queue.batchSummary?.destination, undefined);
+    assert.equal(await readFile(input, 'utf8'), 'original');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('overlapping batches count cancelled jobs and keep their own summaries', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aio-test-'));
+  try {
+    const paths = ['failed.txt', 'cancelled.txt', 'completed.txt'].map(name => join(dir, name));
+    for (const path of paths) await writeFile(path, 'original');
+    const output = join(dir, 'out');
+    const queue = new Queue(new StubEngines('fail-first'), () => output);
+    await queue.add(paths.slice(0, 2));
+    const reports: unknown[] = [];
+    const finished = new Promise<void>(resolve => {
+      queue.on('batch', ({ id, ...report }) => {
+        reports.push(report);
+        if (reports.length === 2) resolve();
+      });
+    });
+    queue.start();
+    const cancelled = queue.snapshot()[1];
+    queue.cancel(cancelled.id);
+    queue.remove(cancelled.id);
+    await queue.add(paths.slice(2));
+    queue.start();
+    await finished;
+    assert.deepEqual(reports, [
+      { completed: 0, failed: 1, cancelled: 1 },
+      { completed: 1, failed: 0, cancelled: 0, destination: output }
+    ]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('preset validation drops old acknowledgments and rejects invalid saved data', () => {
+  const preset = { name: '  Small JPEG  ', input: 'png', target: 'jpg', options: { ...defaults, acknowledgeLoss: true } };
+  const result = validatePreset(preset);
+  assert.equal(result.name, 'Small JPEG');
+  assert.equal('acknowledgeLoss' in result.options, false);
+  assert.throws(() => validatePreset({ ...preset, target: 'invalid' }));
+  assert.throws(() => validatePreset({ ...preset, name: '   ' }));
+  assert.throws(() => validatePreset({ ...preset, options: { ...defaults, width: -1 } }));
+});
+
+test('a saved preset applies to compatible ready files and requires fresh loss review', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'aio-test-'));
+  try {
+    const paths = ['alpha.png', 'beta.png', 'skip.bmp', 'cancelled.png'].map(name => join(dir, name));
+    for (const path of paths) {
+      const header = path.endsWith('.bmp') ? '424d' : '89504e470d0a1a0a';
+      await writeFile(path, Buffer.from(header, 'hex'));
+    }
+    const engine = new StubEngines('fail-first');
+    engine.status = async () => [{ id: 'imagemagick', available: true }];
+    const queue = new Queue(engine, () => join(dir, 'out'));
+    await queue.add(paths);
+    const [first, , , cancelled] = queue.snapshot();
+    queue.configure(first.id, 'jpg', { ...defaults, acknowledgeLoss: true });
+    queue.cancel(cancelled.id);
+    assert.equal(queue.applyPreset({ name: 'Small JPEG', input: 'png', target: 'jpg', options: { ...defaults, quality: 75, width: 800 } }), 2);
+    const jobs = queue.snapshot();
+    assert.deepEqual(jobs.slice(0, 2).map(job => [job.target, job.options.quality, job.options.width, job.options.acknowledgeLoss]), [
+      ['jpg', 75, 800, false], ['jpg', 75, 800, false]
+    ]);
+    assert.equal(jobs[2].target, 'png');
+    assert.equal(jobs[3].status, 'cancelled');
+    assert.throws(() => queue.start(), /Review format warning/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
 });

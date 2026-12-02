@@ -7,7 +7,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { downloadFormats, type DownloadJob, type DownloadRequest } from '../shared/types';
 import { defaults } from '../shared/capabilities';
-import { publish } from './files';
+import { checkOutputFolder, outputError, OutputFolderError, publish } from './files';
 import { Cancelled, run } from './process';
 import { Engines } from './engines';
 
@@ -38,23 +38,24 @@ export function downloadName(title: string): string {
   return name;
 }
 export class Downloads extends EventEmitter {
-  private jobs: DownloadJob[] = [];
+  private jobs: (DownloadJob & { destination: string })[] = [];
   private controller?: AbortController;
   private active = false;
   private closing = false;
   constructor(private engines: Engines, private destination: () => string) { super(); }
   get busy() { return this.active; }
-  snapshot() { return this.jobs.map(j => ({ ...j })); }
+  snapshot() { return this.jobs.map(({ destination, ...job }) => job); }
   get(id: unknown) { const job = this.jobs.find(j => typeof id === 'string' && j.id === id); if (!job) throw new Error('Download no longer exists.'); return job; }
   private changed() { this.emit('jobs', this.snapshot()); }
   async available() { return Promise.all(['yt-dlp/yt-dlp.exe', 'deno/deno.exe'].map(p => access(join(this.engines.root, p)))).then(() => true, () => false); }
   async add(value: unknown) {
     if (this.closing || this.jobs.length >= 50) throw new Error('Remove finished downloads before adding more (limit 50).');
     const request = validateDownload(value);
+    const destination = this.destination();
     if (!await this.available()) throw new Error('Download tools are missing. Reinstall the full app.');
     if (this.closing || this.jobs.length >= 50) throw new Error('Download queue is full or closing.');
     // DNS is checked at execution too, since queued links may wait before use.
-    this.jobs.push({ ...request, id: randomUUID(), name: new URL(request.url).hostname, status: 'queued' });
+    this.jobs.push({ ...request, destination, id: randomUUID(), name: new URL(request.url).hostname, status: 'queued' });
     this.changed(); void this.pump();
   }
   cancel(id: unknown) {
@@ -66,6 +67,7 @@ export class Downloads extends EventEmitter {
   retry(id: unknown) {
     const j = this.get(id);
     if (this.closing || !['failed', 'cancelled'].includes(j.status)) throw new Error('Only failed or cancelled downloads can be retried.');
+    j.destination = this.destination();
     j.status = 'queued'; j.message = undefined; j.progress = undefined; this.changed(); void this.pump();
   }
   remove(id: unknown) { const j = this.get(id); if (['running', 'queued'].includes(j.status)) throw new Error('Cancel this download first.'); this.jobs = this.jobs.filter(v => v !== j); this.changed(); }
@@ -85,6 +87,8 @@ export class Downloads extends EventEmitter {
         job.status = 'running'; job.message = 'Connecting…'; this.changed();
         let dir: string | undefined;
         try {
+          await checkOutputFolder(job.destination);
+          if (signal.aborted) throw new Cancelled();
           const addresses = await lookup(new URL(job.url).hostname, { all: true });
           if (!addresses.length || addresses.some(a => !publicAddress(a.address))) throw new Error('This link resolves to a private or unsupported network address.');
           if (signal.aborted) throw new Cancelled();
@@ -112,11 +116,14 @@ export class Downloads extends EventEmitter {
             if (probe.streams?.some((s: { codec_type: string; height: number }) => s.codec_type === 'video' && s.height > Number(job.quality))) options.height = Number(job.quality);
           }
           const result = await this.engines.convert({ id: `download:${job.format}`, input: 'media', output: job.format, engine: 'ffmpeg', family: job.kind }, input, join(dir, 'converted'), options, { signal, onProgress: p => { job.progress = Math.round(80 + p * .19); this.changed(); } });
-          job.outputPath = await publish(result.path, this.destination(), `${downloadName(job.name)}.${job.format}`, false, signal);
+          job.outputPath = await publish(result.path, job.destination, `${downloadName(job.name)}.${job.format}`, false, signal).catch(error => { throw outputError(error); });
           job.status = 'completed'; job.progress = 100; job.message = undefined;
         } catch (error) {
           job.status = signal.aborted || error instanceof Cancelled ? 'cancelled' : 'failed';
-          job.message = job.status === 'cancelled' ? undefined : `${(error as Error).message.slice(-2500)}\nTry another public link. Private, live, DRM and sign-in-only media are not supported.`;
+          const message = (error as Error).message.slice(-2500);
+          const linkHint = 'Try another public link. Private, live, DRM and sign-in-only media are not supported.';
+          job.message = job.status === 'cancelled' ? undefined
+            : error instanceof OutputFolderError ? message : `${message}\n${linkHint}`;
         } finally { if (dir) await rm(dir, { recursive: true, force: true }).catch(() => {}); this.changed(); }
       }
     } finally { this.active = false; this.controller = undefined; this.emit('idle'); }

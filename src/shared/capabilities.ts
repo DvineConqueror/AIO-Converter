@@ -1,4 +1,4 @@
-import type { ConversionCapability, ConversionOptions, EngineId, Family } from './types';
+import type { ConversionCapability, ConversionOptions, ConversionPreset, EngineId, Family } from './types';
 
 export const defaults: ConversionOptions = { quality: 85, preset: 'balanced', bitrate: 192, acknowledgeLoss: false };
 export const capabilities: ConversionCapability[] = [];
@@ -37,6 +37,17 @@ export function validateOptions(value: unknown): ConversionOptions {
   for (const dim of [o.width, o.height]) if (dim !== undefined && (!Number.isInteger(dim) || dim < 1 || dim > 16384)) throw new Error('Dimensions must be between 1 and 16384 pixels.');
   return { quality: o.quality, preset: o.preset, bitrate: o.bitrate, width: o.width, height: o.height, acknowledgeLoss: o.acknowledgeLoss };
 }
+export function validatePreset(value: unknown): ConversionPreset {
+  if (!value || typeof value !== 'object') throw new Error('Invalid conversion preset.');
+  const preset = value as ConversionPreset;
+  const name = typeof preset.name === 'string' ? preset.name.trim() : '';
+  if (!name || name.length > 60 || /[\u0000-\u001f\u007f]/.test(name)) throw new Error('Enter a preset name from 1 to 60 characters.');
+  if (typeof preset.input !== 'string' || typeof preset.target !== 'string') throw new Error('Invalid preset format.');
+  capability(preset.input, preset.target);
+  const { acknowledgeLoss, ...options } = validateOptions({ ...preset.options, acknowledgeLoss: false });
+  return { name, input: preset.input, target: preset.target, options };
+}
+
 export function lossWarning(input: string, output: string): string | undefined {
   if (output === 'csv') return 'CSV exports only the first worksheet and removes formatting, formulas and other sheets.';
   if (images.includes(input) && ['jpg', 'bmp', 'ico'].includes(output)) return 'This format may remove transparency, reduce color depth or flatten animation.';

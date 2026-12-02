@@ -14,9 +14,14 @@ const api: AioAPI = {
   capabilities: () => ipcRenderer.invoke('aio:capabilities'),
   chooseDestination: () => ipcRenderer.invoke('aio:destination'),
   preferences: value => ipcRenderer.invoke('aio:preferences', value),
+  savePreset: (name, id, options) => ipcRenderer.invoke('aio:save-preset', name, id, options),
+  applyPreset: name => ipcRenderer.invoke('aio:apply-preset', name),
+  deletePreset: name => ipcRenderer.invoke('aio:delete-preset', name),
+  openBatchFolder: id => ipcRenderer.invoke('aio:open-batch-folder', id),
   configure: (id, target, options) => ipcRenderer.invoke('aio:configure', id, target, options),
   start: () => ipcRenderer.invoke('aio:start'), cancel: id => ipcRenderer.invoke('aio:cancel', id),
   retry: id => ipcRenderer.invoke('aio:retry', id), remove: id => ipcRenderer.invoke('aio:remove', id),
+  retryFailed: () => ipcRenderer.invoke('aio:retry-failed'),
   clearCompleted: () => ipcRenderer.invoke('aio:clear'), reveal: id => ipcRenderer.invoke('aio:reveal', id),
   onJobs: callback => {
     const listener = (_event: Electron.IpcRendererEvent, event: JobEvent) => callback(event);

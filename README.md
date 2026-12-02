@@ -21,11 +21,11 @@ Installation is per user and creates a Start menu entry. To omit the desktop sho
 
 1. Add or drop files. Ctrl+O opens the file picker.
 2. Choose each target format, or apply a format to compatible idle files.
-3. Adjust quality/compression/size in the settings drawer if needed.
+3. Adjust settings in the file drawer. Use **Save as preset** to reuse them through **Presets** in the conversion queue.
 4. Choose an output folder and convert. Review any format-loss warnings first.
-5. Reveal finished outputs in Explorer. Cancel or retry individual jobs as needed.
+5. Review the batch totals and open the output folder. Use **View error** on a failed file for recovery steps, then retry it or choose **Retry failed**.
 
-Original files are preserved. Existing outputs receive numbered suffixes. PDF page images are grouped into a result folder. Jobs are session-local; only theme and destination preferences persist.
+Conversions and downloads keep the folder selected when queued. A retry uses the current folder. Original files are preserved. Existing outputs receive numbered suffixes. PDF page images are grouped into a result folder. The app checks the output folder before starting work. Jobs and batch summaries last for the session. Appearance, output folder, saved presets and the notification preference are stored locally. Enable batch notifications in **Settings** to get a Windows notification when a conversion batch finishes while minimized.
 
 See [SUPPORTED-FORMATS.md](SUPPORTED-FORMATS.md) for directional conversion coverage and limits.
 

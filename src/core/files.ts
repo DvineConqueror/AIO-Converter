@@ -1,4 +1,4 @@
-import { lstat, open, readdir, mkdir, copyFile, unlink, rm, link } from 'node:fs/promises';
+import { lstat, open, readdir, mkdir, copyFile, unlink, rm, link, statfs } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -48,6 +48,48 @@ export async function inspectExtracted(dir: string, budget = { bytes: 0, files: 
   }
   return budget;
 }
+export class OutputFolderError extends Error {}
+
+export function outputError(error: unknown) {
+  switch ((error as NodeJS.ErrnoException).code) {
+    case 'ENOSPC':
+    case 'EDQUOT':
+      return new OutputFolderError('The output drive is out of space. Free up space or choose another output folder, then retry.');
+    case 'EACCES':
+    case 'EPERM':
+    case 'EROFS':
+      return new OutputFolderError('The output folder is read-only or access is denied. Choose another output folder, then retry.');
+    case 'ENOENT':
+    case 'ENOTDIR':
+    case 'EEXIST':
+    case 'EINVAL':
+    case 'ENODEV':
+    case 'EIO':
+      return new OutputFolderError('The output folder is unavailable. Reconnect the drive or choose another output folder, then retry.');
+    default:
+      return error;
+  }
+}
+
+export async function checkOutputFolder(destination: string) {
+  try {
+    await mkdir(destination, { recursive: true });
+    const space = await statfs(destination).catch(() => undefined);
+    if (space && space.bavail === 0 && space.blocks > 0) {
+      throw new OutputFolderError('The output drive is out of space. Free up space or choose another output folder, then retry.');
+    }
+    const probe = join(destination, `.aio-${randomUUID()}.partial`);
+    const handle = await open(probe, 'wx');
+    try { await handle.writeFile('AIO Converter'); }
+    finally {
+      try { await handle.close(); }
+      finally { await unlink(probe); }
+    }
+  } catch (error) {
+    throw outputError(error);
+  }
+}
+
 export async function publish(source: string, destination: string, name: string, folder: boolean, signal?: AbortSignal) {
   const check = () => { if (signal?.aborted) throw new Cancelled(); };
   check();
