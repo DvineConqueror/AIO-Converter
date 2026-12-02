@@ -21,14 +21,16 @@ const assets = [
   { id: 'imagemagick', version: '7.1.2-34', url: 'https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-34/ImageMagick-7.1.2-34-portable-Q16-x64.7z', sha256: '52cc6a441c7884f5ff4274b410c9b90c4b7d54245dcdf4d32988bb4e4df4e5d1', source: 'https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-34/ImageMagick-7.1.2-34.7z', license: 'ImageMagick AND delegate licenses' },
   { id: 'pandoc', version: '3.13', url: 'https://github.com/jgm/pandoc/releases/download/3.13/pandoc-3.13-windows-x86_64.zip', sha256: '23e1f2e978a3df80db8bf65c9c59534f41a23140480cfb4f783a882ab7dc6a4e', source: 'https://github.com/jgm/pandoc/archive/refs/tags/3.13.tar.gz', license: 'GPL-2.0-or-later' },
   { id: 'poppler', version: '26.09.0-0', url: 'https://github.com/oschwartz10612/poppler-windows/releases/download/v26.09.0-0/Release-26.09.0-0.zip', sha256: '7a6f256a0ddf7536182246a5733331bf4677cbcc34f4663774947ad34556c8d0', source: 'https://poppler.freedesktop.org/poppler-26.09.0.tar.xz', license: 'GPL-2.0-or-later AND dependency licenses' },
-  { id: 'libreoffice', version: '26.8.1', url: 'https://download.documentfoundation.org/libreoffice/stable/26.8.1/win/x86_64/LibreOffice_26.8.1_Win_x86-64.msi', sha256: 'c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312', source: 'https://download.documentfoundation.org/libreoffice/src/26.8.1/', license: 'MPL-2.0 AND component licenses' },
-  { id: 'ffmpeg', version: 'n9.0.2-36-g6882969ce9', url: 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-27-18-38/ffmpeg-n9.0.2-36-g6882969ce9-win64-gpl-shared-9.0.zip', sha256: 'dbfef481021a393424c9bd4e588c8d568f0ebba780c01c63dfcb87c87be901c7', source: 'https://github.com/BtbN/FFmpeg-Builds/tree/autobuild-2026-10-27-18-38', license: 'GPL-3.0-or-later AND dependency licenses' }
+  { id: 'libreoffice', version: '26.8.1', url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/win/x86_64/LibreOffice_26.8.1.1_Win_x86-64.msi', sha256: 'c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312', source: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/src/', license: 'MPL-2.0 AND component licenses' },
+  { id: 'ffmpeg', version: '9.0.2', url: 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build-shared.7z', sha256: '4d2060a8b34a940aa47d785142055bb92a63053781e55f2ace4546edd519a8f5', source: 'https://github.com/FFmpeg/FFmpeg/commit/946fcce07b6dcd0331c8cc609192aeff5e1924f8', license: 'GPL-3.0-or-later AND dependency licenses' }
 ];
 async function download(asset) {
   const dest = join(cache, basename(new URL(asset.url).pathname));
   if (!await exists(dest)) {
     console.log(`Downloading ${asset.id} ${asset.version}`);
-    await downloadRanges(asset.url, dest, asset.id === 'libreoffice' ? 24 : 12);
+    await downloadRanges(asset.url, dest, asset.id === 'libreoffice' ? 24 : 12).catch(error => {
+      throw new Error(`Could not download ${asset.id} ${asset.version} from ${asset.url}`, { cause: error });
+    });
   }
   const hash = createHash('sha256').update(await readFile(dest)).digest('hex');
   const expected = asset.sha256 ?? lock[asset.id]?.sha256;

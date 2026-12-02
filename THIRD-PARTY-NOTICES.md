@@ -5,7 +5,7 @@ AIO Converter application code is MIT licensed. Bundled programs retain their ow
 | Program | License | Upstream |
 |---|---|---|
 | Electron / Chromium / Node.js | MIT / BSD and included notices | https://www.electronjs.org/ |
-| FFmpeg (BtbN GPL shared build) | GPLv3+ and included dependency terms | https://ffmpeg.org/legal.html |
+| FFmpeg (Gyan GPL full shared build) | GPLv3+ and included dependency terms | https://ffmpeg.org/legal.html |
 | ImageMagick | ImageMagick license and delegate terms | https://imagemagick.org/license/ |
 | LibreOffice | MPL 2.0 and included component terms | https://www.libreoffice.org/licenses/ |
 | Pandoc | GPLv2+ | https://pandoc.org/ |
