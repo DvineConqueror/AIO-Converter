@@ -1,13 +1,13 @@
 # AIO Converter
 
-An offline Windows 11 x64 file converter with optional online video/audio downloads. Free MIT application source; bundled engines keep their own licenses.
+An offline Windows 11 x64 file converter with optional online media, gallery, and file downloads. The application source is MIT licensed. Bundled engines retain their own licenses.
 
 ## Install
 
 Download the Windows x64 `AIO-Converter-Setup-<version>.exe` from
 [GitHub Releases](https://github.com/DvineConqueror/AIO-Converter/releases/latest),
 then run it. The full installer contains Electron, ImageMagick, FFmpeg, LibreOffice,
-Poppler, Pandoc, 7-Zip, yt-dlp and Deno. Installation and local conversion do not
+Poppler, Pandoc, 7-Zip, yt-dlp, Deno, gallery-dl, and aria2. Installation and local conversion do not
 download anything. No Microsoft Office installation or account is required.
 
 The current build is an **unsigned release candidate**. Windows may show a
@@ -31,15 +31,15 @@ See [SUPPORTED-FORMATS.md](SUPPORTED-FORMATS.md) for directional conversion cove
 
 ## Download links
 
-Open **Download links**, paste a public YouTube or supported website/media URL, choose **Video** or **Audio only**, select an extension, and press **Download**. Choose the destination in the bottom bar. Cancel, retry, remove or reveal individual items.
+Open **Download links** and paste one public URL per line or import a `.txt` list. Choose an output type and press **Queue download**. The destination is in the bottom bar. Each queue item can be cancelled, retried, removed, or revealed after it is saved.
 
-- Video: MP4, MKV, WebM, MOV; maximum 480p, 720p, 1080p or best available.
-- Audio: MP3, M4A, WAV, FLAC, Opus, OGG; lossy exports use 192 kbps.
-- One media item per link, serial download queue. Existing outputs receive numeric suffixes. Conversion cannot restore lost source quality.
-- Internet is required for this workspace. Local conversion stays offline. No account access, browser-cookie import, DRM bypass, live stream capture, full playlists, browser extension or automatic updates.
-- Site support can change. A direct media file URL is often the simplest fallback. Download media you own or have permission to save.
+- **Video and audio** use yt-dlp. Choose up to 2160p or best available, export to MP4, MKV, WebM, MOV, MP3, M4A, WAV, FLAC, Opus, or OGG, and optionally include up to 50 items per playlist. Live-from-start capture and chapter splitting depend on the source.
+- **Image gallery** uses gallery-dl to save up to 250 original files from a supported public gallery. **Direct file** saves the original bytes from a public HTTP(S) URL.
+- **BitTorrent** accepts v1 magnet links and local `.torrent` files, including v1-compatible hybrid torrents. The app caps each torrent at 1,000 files and 20 GiB. Peers may exchange pieces while a job runs. Seeding stops at completion.
+- **Download options** include subtitle language, SRT, VTT, or ASS sidecars, embedded subtitles and thumbnails where the output format supports them, metadata, SponsorBlock, filename presets, site folders, a media speed limit, and up to four simultaneous jobs. **Save as defaults** stores these selections on the device.
+- AIO Converter uses numbered suffixes to preserve existing outputs. This workspace needs an internet connection and is intended for public, non-DRM sources that you have permission to save. Website support depends on the bundled extractors.
 
-Public HTTP(S) URLs only, without embedded credentials or custom ports. Initial DNS addresses are checked; redirects and embedded media requests remain under the external downloader, not an OS network sandbox. Unknown-size media may exceed the upstream size estimate; keep sufficient free space. Downloads time out after two hours; conversion after 30 minutes. Queues and URLs remain session-local.
+Public URLs cannot include embedded credentials or custom ports. The direct-file downloader checks each redirect and pins the public DNS result for the connection. The media and gallery downloaders check the initial address and manage their own subsequent requests. Queues and URLs remain session-local.
 
 ## Develop and rebuild
 

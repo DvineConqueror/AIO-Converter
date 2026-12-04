@@ -4,6 +4,8 @@ import type { AioAPI, JobEvent, DownloadJob } from '../shared/types';
 const api: AioAPI = {
   state: () => ipcRenderer.invoke('aio:state'),
   download: value => ipcRenderer.invoke('aio:download', value),
+  downloadMany: (values, concurrency) => ipcRenderer.invoke('aio:download-many', values, concurrency),
+  importTorrents: (organizeByHost, concurrency) => ipcRenderer.invoke('aio:import-torrents', organizeByHost, concurrency),
   downloadAction: (id, action) => ipcRenderer.invoke('aio:download-action', id, action),
   onDownloads: callback => {
     const listener = (_event: Electron.IpcRendererEvent, jobs: DownloadJob[]) => callback(jobs);

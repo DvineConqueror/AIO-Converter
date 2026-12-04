@@ -13,15 +13,36 @@ export const batchCounts = ({ completed, failed, cancelled }: BatchSummary) => `
 export type JobStatus = 'ready' | 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
 export interface ConversionJob { id: string; name: string; extension: string; size: number; family: Family; targets: string[]; target: string; options: ConversionOptions; status: JobStatus; progress?: number; message?: string; outputPath?: string; }
 export interface JobEvent { jobs: ConversionJob[]; batchSummary?: BatchSummary; }
-export const downloadFormats = { Video: ['mp4', 'mkv', 'webm', 'mov'], Audio: ['mp3', 'm4a', 'wav', 'flac', 'opus', 'ogg'] } as const;
-export interface DownloadRequest { url: string; kind: 'Video' | 'Audio'; format: string; quality: 'best' | '1080' | '720' | '480'; }
+export const downloadFormats = { Video: ['mp4', 'mkv', 'webm', 'mov'], Audio: ['mp3', 'm4a', 'wav', 'flac', 'opus', 'ogg'], Gallery: ['original'], File: ['original'], Torrent: ['original'] } as const;
+export const embeddedSubtitleContainers = ['mp4', 'mov', 'mkv', 'webm'];
+export const thumbnailContainers = ['mp4', 'mov', 'm4a', 'mp3', 'flac'];
+export interface DownloadRequest {
+  url: string;
+  kind: keyof typeof downloadFormats;
+  format: string;
+  quality: 'best' | '2160' | '1440' | '1080' | '720' | '480';
+  playlist?: boolean;
+  liveFromStart?: boolean;
+  organizeByHost?: boolean;
+  embedMetadata?: boolean;
+  embedThumbnail?: boolean;
+  splitChapters?: boolean;
+  sponsorBlock?: 'off' | 'mark' | 'remove';
+  subtitleLanguage?: string;
+  subtitleFormat?: 'srt' | 'vtt' | 'ass';
+  subtitleMode?: 'sidecar' | 'embedded';
+  maxRateKib?: number;
+  nameStyle?: 'title' | 'title-id' | 'id';
+}
 export interface DownloadJob extends DownloadRequest { id: string; name: string; status: JobStatus; progress?: number; message?: string; outputPath?: string; }
 export interface Preferences { destination: string; theme: 'system' | 'light' | 'dark'; presets: ConversionPreset[]; notifyOnCompletion: boolean; }
 export interface EngineStatus { id: EngineId; available: boolean; }
-export interface AppState { version: string; batchSummary?: BatchSummary; notificationsAvailable: boolean; jobs: ConversionJob[]; downloads: DownloadJob[]; downloadAvailable: boolean; preferences: Preferences; engines: EngineStatus[]; }
+export interface AppState { version: string; batchSummary?: BatchSummary; notificationsAvailable: boolean; jobs: ConversionJob[]; downloads: DownloadJob[]; downloadAvailable: boolean; galleryAvailable?: boolean; torrentAvailable?: boolean; preferences: Preferences; engines: EngineStatus[]; }
 export interface AioAPI {
   state(): Promise<AppState>;
   download(request: DownloadRequest): Promise<void>;
+  downloadMany(requests: DownloadRequest[], concurrency?: number): Promise<void>;
+  importTorrents(organizeByHost: boolean, concurrency: number): Promise<number>;
   downloadAction(id: string, action: 'cancel' | 'retry' | 'remove' | 'reveal'): Promise<void>;
   onDownloads(callback: (jobs: DownloadJob[]) => void): () => void;
   importFiles(): Promise<ConversionJob[]>;

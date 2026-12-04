@@ -5,21 +5,31 @@ import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 
-const output = resolve('.impeccable/review'); await mkdir(output, { recursive: true });
+const output = resolve('output/playwright'); await mkdir(output, { recursive: true });
+const sample = 'https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4';
 const profile = await mkdtemp(join(tmpdir(), 'aio-download-ui-'));
 const packaged = process.argv[2]; const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
 const app = await electron.launch({ executablePath: resolve(packaged ?? 'node_modules/electron/dist/electron.exe'), args: packaged ? [`--user-data-dir=${profile}`] : [resolve('.'), `--user-data-dir=${profile}`], env, timeout: 60000 });
-const report = { packaged: !!packaged, applicationSha256: '', checks: [], errors: [] };
+const report = { packaged: !!packaged, applicationSha256: '', checks: [], errors: [], screenshots: [], screenshotErrors: [] };
 try {
   const applicationPath = await app.evaluate(({ app }) => app.getAppPath());
   if (packaged) report.applicationSha256 = createHash('sha256').update(await readFile(applicationPath)).digest('hex');
   const page = await app.firstWindow(); page.on('pageerror', e => report.errors.push(String(e)));
+  const capture = async name => {
+    try {
+      await page.screenshot({ path: join(output, name), timeout: 12000, animations: 'disabled' });
+      report.screenshots.push(name);
+    } catch (error) {
+      report.screenshotErrors.push(`${name}: ${error.message}`);
+    }
+  };
   await page.waitForSelector('.dropzone');
   await page.evaluate(() => window.aio.preferences({ theme: 'light' }));
   await page.reload(); await page.waitForSelector('.dropzone');
   await page.getByRole('button', { name: 'Download links', exact: true }).click();
   assert.match(await page.locator('.local-status').textContent(), /Internet required/);
-  await page.screenshot({ path: join(output, 'downloads-light.png') });
+  await page.locator('#media-link').waitFor();
+  await capture('downloads-light.png');
   assert.equal(await page.locator('#download-format').inputValue(), 'mp4');
   await page.locator('#download-kind').selectOption('Audio');
   assert.equal(await page.locator('#download-format').inputValue(), 'mp3');
@@ -29,8 +39,9 @@ try {
   const destination = join(profile, 'downloads');
   await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, destination);
   await page.locator('.destination').click();
-  await page.locator('#media-link').fill('https://samplelib.com/lib/preview/mp4/sample-5s.mp4');
-  await page.getByRole('button', { name: 'Download', exact: true }).click();
+  await page.locator('#media-link').fill(sample);
+  await page.getByRole('button', { name: 'Queue download', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: '1 link added to the queue.' }).waitFor();
   await page.waitForSelector('.download-row.running', { timeout: 10000 });
   await page.locator('#media-link').fill('https://example.com/next-link');
   await page.locator('#media-link').focus();
@@ -43,22 +54,58 @@ try {
   await page.evaluate(() => window.aio.download({ url: 'https://example.com/aio-missing-media.mp4', kind: 'Video', format: 'mp4', quality: '720' }));
   await page.waitForSelector('.download-row.failed', { timeout: 60000 });
   await page.locator('.download-error summary').click();
-  await page.evaluate(() => window.aio.download({ url: 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4', kind: 'Video', format: 'mp4', quality: '480' }));
+  await page.evaluate(url => window.aio.download({ url, kind: 'Video', format: 'mp4', quality: '480' }), sample);
   await page.locator('.download-error summary').focus();
   await page.waitForFunction(() => document.querySelectorAll('.download-row.completed').length === 2, null, { timeout: 90000, polling: 100 });
   assert.equal(await page.locator('.download-error').getAttribute('open') !== null, true);
   assert.equal(await page.locator('.download-error summary').evaluate(el => document.activeElement === el), true);
   report.checks.push('Expanded failure details and summary focus survive another real download');
-  await page.screenshot({ path: join(output, 'downloads-error.png') }); report.checks.push('Failed remote link has inline recoverable error');
+  await capture('downloads-error.png'); report.checks.push('Failed remote link has inline recoverable error');
+  const links = 'https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/LICENSE\nhttps://raw.githubusercontent.com/yt-dlp/yt-dlp/master/README.md';
+  await page.locator('#media-link').fill('');
+  await page.locator('#download-kind').selectOption('File');
+  await page.locator('input[type=file]').last().setInputFiles({ name: 'links.txt', mimeType: 'text/plain', buffer: Buffer.from(links) });
+  await page.getByRole('button', { name: 'Queue 2 links' }).waitFor();
+  assert.equal(await page.locator('#media-link').inputValue(), links);
+  await page.getByText('Download options', { exact: true }).click();
+  await page.getByLabel('Simultaneous downloads').selectOption('2');
+  await page.getByRole('button', { name: 'Save as defaults' }).click();
+  await page.getByRole('status').filter({ hasText: 'Download defaults saved.' }).waitFor();
+  await page.getByRole('button', { name: 'Queue 2 links' }).click();
+  await page.waitForFunction(() => document.querySelectorAll('.download-row.completed').length === 4, null, { timeout: 60000, polling: 100 });
+  const files = (await page.evaluate(() => window.aio.state())).downloads.filter(job => job.kind === 'File');
+  assert.equal(files.length, 2);
+  assert.ok((await readFile(files[0].outputPath)).length > 0);
+  assert.ok((await readFile(files[1].outputPath)).length > 0);
+  report.checks.push('Text import, saved defaults and a two-link direct download batch work');
+  if ((await page.evaluate(() => window.aio.state())).torrentAvailable) {
+    await page.locator('#download-kind').selectOption('Torrent');
+    await page.locator('#media-link').fill('magnet:?xt=urn:btih:invalid');
+    await page.getByRole('button', { name: 'Queue download' }).click();
+    await page.getByRole('alert').filter({ hasText: 'valid v1 info hash' }).waitFor();
+    const torrent = join(profile, 'invalid-fixture.torrent');
+    await writeFile(torrent, 'this is not torrent metadata');
+    await app.evaluate(({ dialog }, path) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] }); }, torrent);
+    await page.getByRole('button', { name: 'Open torrent files' }).click();
+    await page.waitForFunction(() => [...document.querySelectorAll('.download-row.failed')].some(row => row.textContent?.includes('invalid-fixture')), null, { timeout: 20000 });
+    report.checks.push('BitTorrent mode validates magnets and queues a local torrent file through the native picker');
+  }
+  await page.reload();
+  await page.getByRole('button', { name: 'Download links', exact: true }).click();
+  assert.equal(await page.locator('#download-kind').inputValue(), 'File');
+  await page.getByText('Download options', { exact: true }).click();
+  assert.equal(await page.getByLabel('Simultaneous downloads').inputValue(), '2');
+  report.checks.push('Saved download defaults survive a renderer reload');
   await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('button', { name: 'Dark', exact: true }).click();
   await page.getByRole('button', { name: 'Download links', exact: true }).click();
-  await page.screenshot({ path: join(output, 'downloads-dark.png') });
+  await capture('downloads-dark.png');
   const window = await app.browserWindow(page); await window.evaluate(w => w.setSize(820, 600));
-  await page.screenshot({ path: join(output, 'downloads-small.png') });
+  await capture('downloads-small.png');
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   assert.ok(await page.locator('.destination').isVisible());
   await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' }); await page.locator('#media-link').focus();
-  await page.screenshot({ path: join(output, 'downloads-accessibility.png') }); report.checks.push('Minimum window, themes, high contrast and reduced motion captured');
+  await capture('downloads-accessibility.png');
+  report.checks.push('Destination remains visible at the minimum window size with accessibility media settings');
   await page.getByRole('button', { name: 'Convert files', exact: true }).first().click(); assert.match(await page.locator('.local-status').textContent(), /Offline & local/); report.checks.push('Local conversion keeps offline status');
   assert.deepEqual(report.errors, []); report.checks.push('No renderer exceptions');
 } finally {

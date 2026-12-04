@@ -82,13 +82,20 @@ app.whenReady().then(async () => {
   queue = new Queue(engines, () => preferences.destination);
   downloads = new Downloads(engines, () => preferences.destination);
   register('state', async () => {
-    const [downloadAvailable, engineStatus] = await Promise.all([downloads.available(), engines.status()]);
+    const [downloadAvailable, galleryAvailable, torrentAvailable, engineStatus] = await Promise.all([downloads.available(), downloads.galleryAvailable(), downloads.torrentAvailable(), engines.status()]);
     return {
       version: app.getVersion(), jobs: queue.snapshot(), batchSummary: queue.batchSummary, downloads: downloads.snapshot(),
-      downloadAvailable, preferences, engines: engineStatus, notificationsAvailable: Notification.isSupported(),
+      downloadAvailable, galleryAvailable, torrentAvailable, preferences, engines: engineStatus, notificationsAvailable: Notification.isSupported(),
     };
   });
   register('download', value => downloads.add(value));
+  register('download-many', (values, concurrency) => downloads.addMany(values, concurrency));
+  register('import-torrents', async (organizeByHost, concurrency) => {
+    const result = await dialog.showOpenDialog(window!, { title: 'Choose torrent files', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Torrent files', extensions: ['torrent'] }] });
+    if (result.canceled) return 0;
+    await downloads.addTorrentFiles(result.filePaths, organizeByHost, concurrency);
+    return result.filePaths.length;
+  });
   register('download-action', (id, action) => {
     if (!['cancel', 'retry', 'remove', 'reveal'].includes(action)) throw new Error('Invalid download action.');
     if (action === 'reveal') {
@@ -165,7 +172,7 @@ app.whenReady().then(async () => {
     const allowed = url.protocol === 'file:' || url.protocol === 'data:' || url.protocol === 'blob:' || (devURL && ['http:', 'ws:'].includes(url.protocol) && url.host === '127.0.0.1:5173');
     callback({ cancel: !allowed });
   });
-  window = new BrowserWindow({ width: 1180, height: 820, minWidth: 820, minHeight: 600, title: 'AIO Converter', backgroundColor: '#f5f6f8', autoHideMenuBar: true, show: false, webPreferences: { preload: join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } });
+  window = new BrowserWindow({ width: 1180, height: 820, minWidth: 500, minHeight: 520, title: 'AIO Converter', backgroundColor: '#f5f6f8', autoHideMenuBar: true, show: false, webPreferences: { preload: join(__dirname, 'preload.cjs'), nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true } });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', event => event.preventDefault());
   window.on('close', event => { if (!quitting && (queue.busy || downloads.busy)) { event.preventDefault(); void confirmQuit(); } });

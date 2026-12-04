@@ -17,12 +17,14 @@ export async function run(executable: string, args: string[], context: RunContex
     const abort = () => { problem = new Cancelled(); kill(); };
     context.signal.addEventListener('abort', abort, { once: true });
     const timer = setTimeout(() => { problem = new Error('Operation exceeded its safety time limit.'); kill(); }, options.timeout ?? 30 * 60 * 1000);
-    proc.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString(); line += chunk.toString();
+    proc.stdout.setEncoding('utf8');
+    proc.stderr.setEncoding('utf8');
+    proc.stdout.on('data', (chunk: string) => {
+      stdout += chunk; line += chunk;
       const lines = line.split(/\r?\n/); line = lines.pop() ?? ''; for (const l of lines) options.onLine?.(l);
       if (stdout.length > (options.maxOutput ?? 16 * 1024 * 1024)) { problem = new Error('Engine response exceeded safety limit.'); kill(); }
     });
-    proc.stderr.on('data', (chunk: Buffer) => { stderr = (stderr + chunk.toString()).slice(-8000); });
+    proc.stderr.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-8000); });
     proc.on('error', error => { clearTimeout(timer); context.signal.removeEventListener('abort', abort); reject(error); });
     proc.on('close', code => {
       clearTimeout(timer); context.signal.removeEventListener('abort', abort);

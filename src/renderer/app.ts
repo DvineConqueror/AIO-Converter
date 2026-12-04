@@ -1,12 +1,19 @@
+import '@astryxdesign/core/reset.css';
+import '@astryxdesign/core/astryx.css';
 import './style.css';
+import { renderThemeToggle } from './theme-toggle';
 import { renderDownloads } from './downloads';
 import { icon } from './icons';
 import { audio, capabilities, capability, images, lossWarning } from '../shared/capabilities';
-import { batchCounts, type AppState, type ConversionJob, type ConversionOptions } from '../shared/types';
+import { batchCounts, type AppState, type ConversionJob, type ConversionOptions, type Preferences } from '../shared/types';
 
 const api = window.aio;
 let state: AppState = { version: '', notificationsAvailable: false, jobs: [], downloads: [], downloadAvailable: false, preferences: { destination: '', theme: 'system', presets: [], notifyOnCompletion: false }, engines: [] };
 let page: 'convert' | 'downloads' | 'formats' | 'settings' = 'convert';
+const themeModes = ['system', 'light', 'dark'] as const;
+const systemAppearance = matchMedia('(prefers-color-scheme: dark)');
+const previewThemeKey = 'aio.preview-theme';
+let themeSaving = false;
 let selected: string | undefined;
 let pickerJob: string | undefined;
 let pending = false;
@@ -30,11 +37,11 @@ function button(label: string, actionName: string, glyph: string, cls = '') { re
 
 function shell() {
   root.innerHTML = `<aside class="sidebar">
-    <a class="brand" href="#convert" aria-label="AIO Converter">${icon('convert')}<span>AIO<span class="brand-detail">Converter</span></span></a>
+    <a class="brand" href="#convert" data-page="convert" aria-label="AIO Converter">${icon('convert')}<span>AIO<span class="brand-detail">Converter</span></span></a>
     <nav aria-label="Application"><button data-page="convert" class="nav-item">${icon('convert')}<span>Convert files</span><span id="nav-count" class="count" hidden>0</span></button><button data-page="downloads" class="nav-item">${icon('video')}<span>Download links</span></button><button data-page="formats" class="nav-item">${icon('grid')}<span>Supported formats</span></button><button data-page="settings" class="nav-item">${icon('settings')}<span>Settings</span></button></nav>
     <div class="sidebar-bottom"><div class="privacy-mark">${icon('shield')}<div>Local files stay local<small>Links use the internet.</small></div></div><div class="version"><span>AIO Converter</span><span id="app-version"></span></div></div>
   </aside>
-  <main><header class="toolbar"><div class="breadcrumb">AIO Converter<span>/</span><strong id="page-name">Convert files</strong></div><span class="local-status"><i></i> Offline & local</span></header><div id="content"></div><div id="bottom-bar"></div></main>
+  <main><header class="toolbar"><div class="breadcrumb"><small class="breadcrumb-app">AIO Converter</small><span>/</span><strong id="page-name">Convert files</strong></div><section class="toolbar-tools" aria-label="Workspace controls"><span class="local-status"><i></i> Offline & local</span><section id="theme-toggle"></section></section></header><div id="content"></div><div id="bottom-bar"></div></main>
   <aside id="drawer" class="drawer" aria-label="Conversion settings" hidden></aside>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <div id="picker" class="target-picker" popover="auto"><label class="search-box">${icon('search')}<input id="target-search" type="search" placeholder="Find a format…" aria-label="Search target formats" autocomplete="off"></label><div id="target-results" class="target-results"></div></div>
@@ -59,6 +66,9 @@ function shell() {
   <div id="announcer" class="sr-only" aria-live="polite" aria-atomic="true"></div>`;
   root.addEventListener('click', onClick);
   root.addEventListener('change', updateNotificationPreference);
+  systemAppearance.addEventListener('change', () => {
+    if (state.preferences.theme === 'system') syncTheme();
+  });
   document.querySelector('#save-preset-form')!.addEventListener('submit', savePreset);
   document.querySelector('#apply-preset-form')!.addEventListener('submit', applyPreset);
   presetDialog().addEventListener('cancel', event => {
@@ -79,10 +89,45 @@ function shell() {
   document.querySelector('#drawer')!.addEventListener('change', saveDrawer);
 }
 
+const isTheme = (value: string | null): value is Preferences['theme'] => themeModes.some(mode => mode === value);
+
+async function setTheme(theme: Preferences['theme'], fromSettings = false) {
+  if (themeSaving || theme === state.preferences.theme) return;
+  themeSaving = true;
+  try {
+    if (api) {
+      await action(async () => {
+        state.preferences = await api.preferences({ theme });
+      });
+    } else {
+      state.preferences.theme = theme;
+      try { localStorage.setItem(previewThemeKey, theme); } catch { /* The current tab can still change appearance. */ }
+    }
+  } finally {
+    themeSaving = false;
+    syncTheme();
+    if (page === 'downloads') renderDownloads(document.querySelector('#content')!, state, action);
+    if (page === 'settings') {
+      const focusChoice = fromSettings && document.activeElement?.matches('[data-theme-choice]');
+      const content = document.querySelector('#content')!;
+      const scroll = content.scrollTop;
+      renderSettings(content);
+      content.scrollTop = scroll;
+      if (focusChoice) content.querySelector<HTMLElement>(`[data-theme-choice="${theme}"]`)?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function syncTheme() {
+  const theme = state.preferences.theme;
+  document.documentElement.dataset.aioTheme = theme;
+  renderThemeToggle(document.querySelector<HTMLElement>('#theme-toggle')!, theme, systemAppearance.matches, mode => void setTheme(mode));
+}
+
 function render() {
   document.querySelector('#app-version')!.textContent = state.version;
-  document.documentElement.dataset.theme = state.preferences.theme;
-  document.querySelectorAll<HTMLButtonElement>('[data-page]').forEach(el => { const active = el.dataset.page === page; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); });
+  syncTheme();
+  document.querySelectorAll<HTMLButtonElement>('.nav-item').forEach(el => { const active = el.dataset.page === page; el.classList.toggle('active', active); if (active) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current'); });
   const title = page === 'convert' ? 'Convert files' : page === 'downloads' ? 'Download links' : page === 'formats' ? 'Supported formats' : 'Settings';
   document.querySelector('#page-name')!.textContent = title;
   document.querySelector('.local-status')!.innerHTML = page === 'downloads' ? '<i></i> Internet required' : '<i></i> Offline & local';
@@ -127,7 +172,7 @@ function row(j: ConversionJob) {
 }
 function renderBar() {
   const bar = document.querySelector('#bottom-bar')!;
-  if (page === 'downloads') { bar.innerHTML = `<footer class="conversion-bar"><button class="destination" data-action="destination" title="${esc(state.preferences.destination)}">${icon('folder')}<span><small>Save new downloads to</small><strong>${esc(state.preferences.destination || 'Documents / AIO Converter')}</strong></span>${icon('chevron')}</button><span class="subtle download-local-note">${icon('shield')} Converted on this device</span></footer>`; return; }
+  if (page === 'downloads') { bar.innerHTML = `<footer class="conversion-bar"><button class="destination" data-action="destination" title="${esc(state.preferences.destination)}">${icon('folder')}<span><small>Save new downloads to</small><strong>${esc(state.preferences.destination || 'Documents / AIO Converter')}</strong></span>${icon('chevron')}</button><span class="subtle download-local-note">${icon('shield')} Saved on this device</span></footer>`; return; }
   if (page !== 'convert') { bar.innerHTML = ''; return; }
   const ready = state.jobs.filter(j => j.status === 'ready').length;
   const running = state.jobs.some(j => ['running', 'queued'].includes(j.status));
@@ -264,8 +309,19 @@ async function startConversions(acknowledge = false) {
 async function onClick(event: MouseEvent) {
   const el = (event.target as Element).closest<HTMLElement>('button, a[data-page]'); if (!el) return;
   const job = state.jobs.find(j => j.id === el.closest<HTMLElement>('[data-job]')?.dataset.job);
-  if (el.dataset.page) { page = el.dataset.page as typeof page; selected = undefined; render(); return; }
-  if (el.dataset.themeChoice) { await action(async () => { state.preferences = await api.preferences({ theme: el.dataset.themeChoice as 'light' }); render(); }); return; }
+  if (el.dataset.page) {
+    event.preventDefault();
+    const next = el.dataset.page as typeof page;
+    if (next !== page) document.querySelector('#content')!.scrollTop = 0;
+    page = next;
+    selected = undefined;
+    render();
+    return;
+  }
+  if (el.dataset.themeChoice) {
+    if (isTheme(el.dataset.themeChoice)) await setTheme(el.dataset.themeChoice, true);
+    return;
+  }
   if (el.dataset.target) {
     const target = el.dataset.target; document.querySelector<HTMLElement>('#picker')!.hidePopover();
     await action(async () => {
@@ -334,6 +390,12 @@ async function onClick(event: MouseEvent) {
       }); break;
     }
   }
+}
+if (!api) {
+  try {
+    const savedTheme = localStorage.getItem(previewThemeKey);
+    if (isTheme(savedTheme)) state.preferences.theme = savedTheme;
+  } catch { /* System appearance is the default. */ }
 }
 shell(); render();
 if (api) {

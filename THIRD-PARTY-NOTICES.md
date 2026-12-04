@@ -13,6 +13,8 @@ AIO Converter application code is MIT licensed. Bundled programs retain their ow
 | 7-Zip | LGPLv2.1+, BSD, unRAR restriction | https://www.7-zip.org/license.txt |
 | yt-dlp 2026.10.26 Windows executable (includes EJS) | GPLv3+ combined executable; Unlicense core and included dependency terms | https://github.com/yt-dlp/yt-dlp/blob/2026.10.26/THIRD_PARTY_LICENSES.txt |
 | Deno 2.9.8 | MIT and included dependency terms | https://github.com/denoland/deno/tree/v2.9.8 |
+| gallery-dl 1.32.21 Windows standalone executable | GPLv2 and bundled Python and dependency terms | https://codeberg.org/mikf/gallery-dl/releases/tag/v1.32.21 |
+| aria2 1.37.0 Windows x64 | GPLv2 or later with an OpenSSL exception | https://github.com/aria2/aria2/releases/tag/release-1.37.0 |
 
 Exact binary versions, download URLs and SHA-256 values are in engines.lock.json. Original engine package notices are retained alongside the binaries in resources/engines. Chromium notices ship with Electron.
 

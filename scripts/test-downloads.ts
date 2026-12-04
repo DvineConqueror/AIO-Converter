@@ -11,7 +11,7 @@ const destination = resolve('output/download-check'); await mkdir(destination, {
 const queue = new Downloads(engines, () => destination);
 const urls = process.argv.slice(2);
 const report: { checks: string[]; results: DownloadJob[] } = { checks: [], results: [] };
-const source = urls[0] ?? 'https://samplelib.com/lib/preview/mp4/sample-5s.mp4';
+const source = urls[0] ?? 'https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4';
 async function wait() { if (queue.busy) await new Promise<void>(res => queue.once('idle', res)); }
 try {
   await queue.add({ url: 'https://example.com/aio-missing-media.mp4', kind: 'Video', format: 'mp4', quality: '720' });
@@ -28,6 +28,10 @@ try {
   queue.on('jobs', cancelStarted);
   await queue.add({ url: source, kind: 'Video', format: 'mp4', quality: '720' }); await wait(); queue.off('jobs', cancelStarted);
   const cancelled = queue.snapshot().at(-1)!; assert.equal(cancelled.status, 'cancelled'); assert.equal(cancelled.outputPath, undefined); report.checks.push('Cancel removes incomplete output');
-  queue.retry(cancelled.id); await wait(); assert.equal(queue.snapshot().at(-1)!.status, 'completed'); report.checks.push('Retry completes and preserves duplicate outputs');
+  queue.retry(cancelled.id); await wait();
+  const retried = queue.snapshot().at(-1)!;
+  report.results.push(retried);
+  assert.equal(retried.status, 'completed', retried.message);
+  report.checks.push('Retry completes and preserves duplicate outputs');
 } finally { await queue.close(); await writeFile(`output/download-${source.includes('youtube.com') ? 'youtube' : 'direct'}-test-results.json`, JSON.stringify(report, null, 2)); }
 console.log(report.checks.join('\n'));

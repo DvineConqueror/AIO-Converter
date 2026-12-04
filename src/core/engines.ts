@@ -6,6 +6,11 @@ import { audio, images } from '../shared/capabilities';
 import { inspectExtracted, safeEntry } from './files';
 import { run, type RunContext } from './process';
 
+interface ConversionRun extends RunContext {
+  artwork?: string;
+  subtitle?: string;
+}
+
 const executables: Record<EngineId, string> = { imagemagick: 'imagemagick/magick.exe', ffmpeg: 'ffmpeg/bin/ffmpeg.exe', libreoffice: 'libreoffice/program/soffice.com', poppler: 'poppler/bin/pdftoppm.exe', pandoc: 'pandoc/pandoc.exe', sevenzip: 'sevenzip/7z.exe' };
 export class Engines {
   constructor(readonly root: string) {}
@@ -13,7 +18,7 @@ export class Engines {
   async status(): Promise<EngineStatus[]> {
     return Promise.all((Object.keys(executables) as EngineId[]).map(async id => ({ id, available: await access(this.exe(id)).then(() => true, () => false) })));
   }
-  async convert(c: ConversionCapability, input: string, dir: string, o: ConversionOptions, context: RunContext): Promise<{ path: string; folder: boolean }> {
+  async convert(c: ConversionCapability, input: string, dir: string, o: ConversionOptions, context: ConversionRun): Promise<{ path: string; folder: boolean }> {
     await mkdir(dir, { recursive: true });
     const output = join(dir, `result.${c.output}`);
     switch (c.engine) {
@@ -43,14 +48,17 @@ export class Engines {
     await validateOutput(path, false);
     return { path, folder: false };
   }
-  private async media(c: ConversionCapability, input: string, output: string, o: ConversionOptions, context: RunContext) {
+  private async media(c: ConversionCapability, input: string, output: string, o: ConversionOptions, context: ConversionRun) {
     const probe = await run(join(this.root, 'ffmpeg/bin/ffprobe.exe'), ['-v', 'error', '-protocol_whitelist', 'file,pipe', '-show_format', '-show_streams', '-of', 'json', input], context);
     const metadata = JSON.parse(probe); const duration = Number(metadata.format?.duration);
     const isAudio = audio.includes(c.output);
     if (isAudio && !metadata.streams?.some((s: { codec_type: string }) => s.codec_type === 'audio')) throw new Error('This file contains no audio track to extract.');
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-n', '-protocol_whitelist', 'file,pipe', '-i', input];
+    if (context.subtitle) args.push('-protocol_whitelist', 'file,pipe', '-i', context.subtitle);
+    if (context.artwork) args.push('-protocol_whitelist', 'file,pipe', '-i', context.artwork);
     if (isAudio) {
-      args.push('-vn', '-map', '0:a:0');
+      if (!context.artwork) args.push('-vn');
+      args.push('-map', '0:a:0');
       const codecs: Record<string, string> = { mp3: 'libmp3lame', wav: 'pcm_s16le', flac: 'flac', m4a: 'aac', aac: 'aac', ogg: 'libvorbis', opus: 'libopus', aiff: 'pcm_s16be' };
       args.push('-c:a', codecs[c.output]);
       if (!['wav', 'flac', 'aiff'].includes(c.output)) args.push('-b:a', `${o.bitrate}k`);
@@ -58,13 +66,22 @@ export class Engines {
       const scale = o.width || o.height ? `scale=${o.width ?? -2}:${o.height ?? -2}:force_original_aspect_ratio=decrease,` : '';
       if (c.output === 'gif') args.push('-filter_complex', `[0:v:0]${scale}fps=12,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse[out]`, '-map', '[out]');
       else {
-        args.push('-map', '0:v:0', '-map', '0:a:0?', '-vf', `${scale}scale=trunc(iw/2)*2:trunc(ih/2)*2`, '-pix_fmt', 'yuv420p');
+        args.push('-map', '0:v:0', '-map', '0:a:0?', '-filter:v:0', `${scale}scale=trunc(iw/2)*2:trunc(ih/2)*2`, '-pix_fmt:v:0', 'yuv420p');
         const crf = o.preset === 'small' ? 29 : o.preset === 'quality' ? 18 : 23;
         if (c.output === 'webm') args.push('-c:v', 'libvpx-vp9', '-crf', String(crf + 8), '-b:v', '0', '-c:a', 'libopus', '-b:a', '128k');
         else if (c.output === 'avi') args.push('-c:v', 'mpeg4', '-q:v', o.preset === 'quality' ? '2' : '5', '-c:a', 'libmp3lame', '-b:a', `${o.bitrate}k`);
         else args.push('-c:v', 'libx264', '-preset', 'medium', '-crf', String(crf), '-c:a', 'aac', '-b:a', `${o.bitrate}k`);
         if (['mp4', 'mov'].includes(c.output)) args.push('-movflags', '+faststart');
       }
+    }
+    if (context.subtitle) {
+      const codec = c.output === 'webm' ? 'webvtt' : c.output === 'mkv' ? 'srt' : 'mov_text';
+      args.push('-map', '1:s:0', '-c:s', codec);
+    }
+    if (context.artwork) {
+      const inputIndex = context.subtitle ? 2 : 1;
+      const outputIndex = isAudio ? 0 : 1;
+      args.push('-map', `${inputIndex}:v:0`, `-c:v:${outputIndex}`, 'mjpeg', `-disposition:v:${outputIndex}`, 'attached_pic');
     }
     args.push('-progress', 'pipe:1', output);
     await run(this.exe('ffmpeg'), args, context, { onLine: line => {

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { resolve, join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { download } from './download.mjs';
+import { download, downloadFile } from './download.mjs';
 
 const assets = [
   { id: 'yt-dlp', version: '2026.10.26', url: 'https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.exe', sha256: 'f5389d3698ecde4ef06f4e6b1ce0294fe9ac1396228c8990b8d3416d6d177a7d', source: 'https://github.com/yt-dlp/yt-dlp/tree/2026.10.26', license: 'Unlicense (core); GPL-3.0-or-later and bundled dependency licenses (standalone executable)' },
@@ -20,12 +20,10 @@ for (const asset of assets) {
     p.on('error', rej); p.on('exit', code => code === 0 ? res() : rej(new Error('Deno extraction failed.')));
   });
   const licenseURL = asset.id === 'yt-dlp' ? 'https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.10.26/LICENSE' : 'https://raw.githubusercontent.com/denoland/deno/v2.9.8/LICENSE.md';
-  const response = await fetch(licenseURL); if (!response.ok) throw new Error(`License fetch failed: ${response.status}`);
-  await writeFile(join(folder, 'LICENSE.txt'), await response.text()); lock[asset.id] = asset;
+  await downloadFile(licenseURL, join(folder, 'LICENSE.txt'));
+  lock[asset.id] = asset;
   if (asset.id === 'yt-dlp') {
-    const notices = await fetch('https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.10.26/THIRD_PARTY_LICENSES.txt');
-    if (!notices.ok) throw new Error('yt-dlp dependency license fetch failed.');
-    await writeFile(join(folder, 'THIRD_PARTY_LICENSES.txt'), await notices.text());
+    await downloadFile(`https://raw.githubusercontent.com/yt-dlp/yt-dlp/${asset.version}/THIRD_PARTY_LICENSES.txt`, join(folder, 'THIRD_PARTY_LICENSES.txt'));
   }
   console.log(`Ready: ${asset.id}`);
 }

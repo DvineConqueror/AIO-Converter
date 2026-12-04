@@ -26,13 +26,13 @@ try {
   assert.ok(await page.locator('#format-table tbody tr').count()); report.checks.push('format search works');
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Dark', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
-  assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark'); report.checks.push('theme preference saved');
+  await page.waitForFunction(() => document.documentElement.dataset.aioTheme === 'dark');
+  assert.equal(await page.locator('html').getAttribute('data-aio-theme'), 'dark'); report.checks.push('theme preference saved');
   await page.getByRole('button', { name: 'Convert files', exact: true }).first().click();
   await page.screenshot({ path: join(output, packaged ? 'packaged-dark.png' : 'electron-dark.png') });
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Light', exact: true }).click();
-  await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+  await page.waitForFunction(() => document.documentElement.dataset.aioTheme === 'light');
   await page.getByRole('button', { name: 'Convert files', exact: true }).first().click();
   const fixture = resolve('output/fixtures/sample.png');
   try { await readFile(fixture); } catch { throw new Error('Run test:engines before desktop conversion checks.'); }

@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile, readdir, copyFile, cp, stat } from 'node:fs
 import { resolve, join, dirname, basename } from 'node:path';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { download as downloadRanges } from './download.mjs';
+import { download as downloadRanges, downloadFile } from './download.mjs';
 
 const root = resolve('vendor');
 const cache = resolve('.cache/downloads');
@@ -24,8 +24,8 @@ const assets = [
   { id: 'libreoffice', version: '26.8.1', url: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/win/x86_64/LibreOffice_26.8.1.1_Win_x86-64.msi', sha256: 'c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312', source: 'https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/src/', license: 'MPL-2.0 AND component licenses' },
   { id: 'ffmpeg', version: '9.0.2', url: 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-full_build-shared.7z', sha256: '4d2060a8b34a940aa47d785142055bb92a63053781e55f2ace4546edd519a8f5', source: 'https://github.com/FFmpeg/FFmpeg/commit/946fcce07b6dcd0331c8cc609192aeff5e1924f8', license: 'GPL-3.0-or-later AND dependency licenses' }
 ];
-async function download(asset) {
-  const dest = join(cache, basename(new URL(asset.url).pathname));
+async function download(asset, filename = basename(new URL(asset.url).pathname)) {
+  const dest = join(cache, filename);
   if (!await exists(dest)) {
     console.log(`Downloading ${asset.id} ${asset.version}`);
     await downloadRanges(asset.url, dest, asset.id === 'libreoffice' ? 24 : 12).catch(error => {
@@ -39,7 +39,7 @@ async function download(asset) {
   await writeFile('engines.lock.json', JSON.stringify(lock, null, 2) + '\n');
   return dest;
 }
-const settled = await Promise.allSettled(assets.map(async a => [a, await download(a)]));
+const settled = await Promise.allSettled([...assets, lock.aria2].map(async a => [a, await download(a)]));
 for (const r of settled) if (r.status === 'rejected') throw r.reason;
 const downloads = settled.map(r => r.value);
 let seven = process.env.AIO_SEVENZIP_BOOTSTRAP ?? join(root, 'sevenzip/7z.exe');
@@ -82,6 +82,22 @@ for (const [asset, archive] of downloads) {
   }
   console.log(`Ready: ${asset.id}`);
 }
-await copyFile('engines.lock.json', join(root, 'engines.lock.json'));
+const gallery = lock['gallery-dl'];
+const galleryFolder = join(root, 'gallery-dl');
+const galleryArchive = await download(gallery, `gallery-dl-${gallery.version}.exe`);
+const galleryLicenseHash = '8177f97513213526df2cf6184d8ff986c675afb514d4e68a404010521b880643';
+const galleryLicensePath = join(galleryFolder, 'LICENSE.txt');
+const licenseMatches = bytes => bytes && createHash('sha256').update(bytes).digest('hex') === galleryLicenseHash;
+const cachedGalleryLicense = join(cache, `gallery-dl-${gallery.version}-LICENSE.txt`);
+let galleryLicense = await readFile(galleryLicensePath).catch(() => undefined);
+if (!licenseMatches(galleryLicense)) {
+  await downloadFile(`https://codeberg.org/mikf/gallery-dl/raw/tag/v${gallery.version}/LICENSE`, cachedGalleryLicense);
+  galleryLicense = await readFile(cachedGalleryLicense);
+}
+if (!licenseMatches(galleryLicense)) throw new Error('SHA-256 mismatch: gallery-dl license');
+await mkdir(galleryFolder, { recursive: true });
+await copyFile(galleryArchive, join(galleryFolder, 'gallery-dl.exe'));
+await writeFile(galleryLicensePath, galleryLicense);
+console.log(`Ready: ${gallery.id}`);
 await import('./acquire-download-tools.mjs');
 console.log('Conversion engines and link download tools bundled. Run npm run test:engines.');

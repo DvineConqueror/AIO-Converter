@@ -5,6 +5,12 @@ const curl = args => new Promise((resolve, reject) => {
   const p = spawn('curl.exe', ['--fail', '--location', '--silent', '--show-error', '--retry', '2', '--connect-timeout', '20', '--max-time', '240', ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   let text = ''; p.stdout.on('data', d => text += d); p.stderr.on('data', d => text += d); p.on('error', reject); p.on('close', c => c === 0 ? resolve(text) : reject(new Error(text.slice(-1800))));
 });
+export async function downloadFile(url, destination) {
+  await mkdir(dirname(destination), { recursive: true });
+  const partial = destination + '.tmp';
+  await curl(['--output', partial, url]);
+  await rename(partial, destination);
+}
 export async function download(url, destination, concurrency = 12) {
   await mkdir(dirname(destination), { recursive: true });
   const headers = await curl(['--head', url]);

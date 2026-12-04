@@ -43,9 +43,9 @@
     "id": "libreoffice",
     "version": "26.8.1",
     "url": "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/win/x86_64/LibreOffice_26.8.1.1_Win_x86-64.msi",
+    "sha256": "c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312",
     "source": "https://downloadarchive.documentfoundation.org/libreoffice/old/26.8.1.1/src/",
-    "license": "MPL-2.0 AND component licenses",
-    "sha256": "c6298b10cfa1748bcbedad94c62ce771e240e5021bfd6d7a967cd571b04b5312"
+    "license": "MPL-2.0 AND component licenses"
   },
   "yt-dlp": {
     "id": "yt-dlp",
@@ -55,6 +55,22 @@
     "source": "https://github.com/yt-dlp/yt-dlp/tree/2026.10.26",
     "license": "Unlicense (core); GPL-3.0-or-later and bundled dependency licenses (standalone executable)"
   },
+  "gallery-dl": {
+    "id": "gallery-dl",
+    "version": "1.32.21",
+    "url": "https://codeberg.org/mikf/gallery-dl/releases/download/v1.32.21/gallery-dl.exe",
+    "sha256": "310018a5d4581a217419e30e1a55fec4b15552687efe4d3411a0bb42a4add8ae",
+    "source": "https://codeberg.org/mikf/gallery-dl/releases/download/v1.32.21/gallery_dl-1.32.21.tar.gz",
+    "license": "GPL-2.0-only AND bundled dependency licenses"
+  },
+  "aria2": {
+    "id": "aria2",
+    "version": "1.37.0",
+    "url": "https://github.com/aria2/aria2/releases/download/release-1.37.0/aria2-1.37.0-win-64bit-build1.zip",
+    "sha256": "67d015301eef0b612191212d564c5bb0a14b5b9c4796b76454276a4d28d9b288",
+    "source": "https://github.com/aria2/aria2/tree/release-1.37.0",
+    "license": "GPL-2.0-or-later WITH OpenSSL exception"
+  },
   "deno": {
     "id": "deno",
     "version": "2.9.8",
@@ -62,5 +78,13 @@
     "sha256": "cba84b26e0df5ae7f74fc66b86a95b866872a86292ebd84fa1e959927edd93bf",
     "source": "https://github.com/denoland/deno/tree/v2.9.8",
     "license": "MIT AND bundled dependency licenses"
+  },
+  "sevenzip-bootstrap": {
+    "id": "sevenzip-bootstrap",
+    "version": "26.05",
+    "url": "https://www.7-zip.org/a/7zr.exe",
+    "source": "https://github.com/ip7z/7zip/releases/tag/26.05",
+    "license": "LGPL-2.1-or-later",
+    "sha256": "256feca8e274e5da655e2a284fabafd9f554365eb164862089dacd4e8276d282"
   }
 }

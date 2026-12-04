@@ -6,13 +6,13 @@
 web
 
 ## Stack
-Confirmed: Electron + TypeScript, plain HTML/CSS, Vite, electron-builder NSIS. Windows 11 x64 desktop only.
+Confirmed: Electron + TypeScript, Vite, electron-builder NSIS, and Astryx Neutral with React for the download form. Windows 11 x64 desktop only.
 
 ## Users
 Windows users converting personal or work files in mixed batches without uploading them.
 
 ## Product Purpose
-Optional online workspace saves public video/audio links using yt-dlp and bundled Deno. No browser cookies, account sign-in, DRM or live streams. MP4/MKV/WebM/MOV video; MP3/M4A/WAV/FLAC/Opus/OGG audio. Download queue is session-local; cancellation removes partial files.
+The optional online workspace saves public video and audio using yt-dlp, originals from public galleries using gallery-dl, and files served over HTTP(S). Users can import link lists, download playlists, choose media conversions, and save download defaults. The queue is session-local and cancellation removes partial files. Supported live streams can start from the beginning when the upstream replay window is available.
 
 One installed desktop application converts common images, audio, video, Office documents, PDFs, ebooks and archives offline.
 
